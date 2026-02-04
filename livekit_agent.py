@@ -11,7 +11,7 @@ VAD:   Silero (ML-based voice activity detection)
 Turn:  Multilingual turn detector
 
 Author: ThubIQ Healthcare
-Version: 1.0.0
+Version: 1.1.0
 """
 
 import os
@@ -20,18 +20,20 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from livekit import agents, rtc
 from livekit.agents import (
     Agent,
     AgentSession,
-    AgentServer,
     JobContext,
+    JobRequest,
     RunContext,
+    WorkerOptions,
     function_tool,
-    room_io,
+    cli,
 )
+from livekit.agents.voice import room_io
 from livekit.plugins import deepgram, elevenlabs, openai, silero, noise_cancellation
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
+from livekit import rtc
 
 # Import RAG functions from existing agent.py
 from src.agent.agent import (
@@ -88,18 +90,30 @@ class Sarah(Agent):
 
 
 # =============================================================================
-# LIVEKIT SERVER & ENTRYPOINT
+# REQUEST HANDLER - Auto-accept incoming calls
 # =============================================================================
 
-server = AgentServer()
+async def request_fnc(request: JobRequest) -> None:
+    """
+    Automatically accept all incoming job requests (SIP calls).
+    """
+    logger.info(f"Incoming call request: {request.room.name}")
+    await request.accept()
 
 
-@server.rtc_session()
+# =============================================================================
+# ENTRYPOINT - Called when a call is accepted
+# =============================================================================
+
 async def entrypoint(ctx: JobContext):
     """
     Called when a new call/session starts.
     Sets up the full voice pipeline.
     """
+    logger.info(f"Call connected: {ctx.room.name}")
+
+    # Wait for participant to connect
+    await ctx.connect()
 
     # Build the voice pipeline session
     session = AgentSession(
@@ -144,17 +158,6 @@ async def entrypoint(ctx: JobContext):
     await session.start(
         room=ctx.room,
         agent=Sarah(),
-        room_options=room_io.RoomOptions(
-            audio_input=room_io.AudioInputOptions(
-                # Use telephony noise cancellation for phone calls,
-                # standard for browser/app
-                noise_cancellation=lambda params: (
-                    noise_cancellation.BVCTelephony()
-                    if params.participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
-                    else noise_cancellation.BVC()
-                ),
-            ),
-        ),
     )
 
     # Speak the greeting
@@ -168,4 +171,9 @@ async def entrypoint(ctx: JobContext):
 # =============================================================================
 
 if __name__ == "__main__":
-    agents.cli.run_app(server)
+    cli.run_app(
+        WorkerOptions(
+            entrypoint_fnc=entrypoint,
+            request_fnc=request_fnc,
+        )
+    )

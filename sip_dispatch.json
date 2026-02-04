@@ -1,0 +1,9 @@
+{
+  "name": "Sarah Voice Agent",
+  "trunk_ids": ["ST_xEpFotb4KSxV"],
+  "rule": {
+    "dispatch_rule_individual": {
+      "room_prefix": "call-"
+    }
+  }
+}
